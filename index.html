@@ -606,6 +606,26 @@ h1,h2,h3,.display{text-transform:none;font-style:normal;letter-spacing:-.01em;fo
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+<style id="dm-redesign">
+:root{--bg:#EEF1F4;--surface:#FFF;--surface-alt:#F6F8FA;--ink:#14212E;--ink-soft:#52606D;--radius:12px;}
+[data-theme="dark"]{--bg:#0F1720;--surface:#18232F;--surface-alt:#1F2C3A;--ink:#EAF0F6;--ink-soft:#A7B4C2;}
+body{background:var(--bg);font-size:15px;line-height:1.5;}
+.panel,.stat-card{border:1px solid rgba(110,128,148,.22);box-shadow:none;border-radius:var(--radius);}
+.stat-card{border-top:4px solid var(--b1);}
+.panel-head{padding-top:14px;padding-bottom:14px;border-bottom:1px solid rgba(110,128,148,.18);}
+.btn{min-height:42px;border-radius:9px;font-weight:700;}
+.btn-sm{min-height:34px;}
+.field label{text-transform:none;letter-spacing:0;font-size:13px;font-weight:600;}
+.field input,.field select,.search-box input{min-height:44px;font-size:16px;border-radius:9px;}
+th{text-transform:none;letter-spacing:0;font-size:13px;}
+td{padding-top:12px;padding-bottom:12px;}
+tbody tr:hover{background:rgba(var(--brgb),.06);}
+.qty-stepper button{width:36px;height:36px;font-size:19px;}
+.qty-stepper input.ml-input{width:72px;height:36px;text-align:center;font-size:16px;font-weight:700;}
+.totals-row.grand,#tPayRow{font-size:20px;}
+#completeSaleBtn{min-height:54px;font-size:17px!important;}
+:focus-visible{outline:3px solid var(--b1);outline-offset:2px;}
+</style>
 </head>
 <body>
 
@@ -766,7 +786,7 @@ h1,h2,h3,.display{text-transform:none;font-style:normal;letter-spacing:-.01em;fo
               </div>
             </div>
             <div id="prevDueBox" style="display:none;background:var(--red-bg);border:1px solid var(--red);border-radius:8px;padding:10px 12px;margin-bottom:10px;font-size:13px;">
-              <label style="display:flex;gap:8px;align-items:center;cursor:pointer;"><input type="checkbox" id="billIncludeDue"> <span>Previous due: <b id="prevDueAmt" class="mono"></b> — add to this bill</span></label>
+              <input type="checkbox" id="billIncludeDue" checked hidden><div>Previous due <b id="prevDueAmt" class="mono"></b> — automatically added to this bill</div><button type="button" class="btn btn-outline btn-sm" style="margin:8px 8px 0 0;" onclick="dmPayAll()">Customer pays everything</button>
               <button class="btn btn-outline btn-sm" style="margin-top:8px;" onclick="openReceivePayment(document.getElementById('billCustomer').value)">Receive payment only</button>
             </div>
             <div id="cartLines"><div class="empty" style="padding:20px 0;">Cart is empty — add items from the left.</div></div>
@@ -1643,7 +1663,7 @@ function renderStock(){
         <td>
           <div class="qty-stepper">
             <button onclick="stepQty('${i.id}',-1)">−</button>
-            <span style="width:auto;padding:0 6px;">${fmtQty(i.qty,i.unit)}</span>
+            <input type="number" class="ml-input" min="0" step="${isLiquidUnit(i.unit)?'0.001':'1'}" inputmode="decimal" aria-label="Stock count" value="${i.qty}" onfocus="this.select()" onchange="setQty('${i.id}',this.value)"><span class="unit">${isLiquidUnit(i.unit)?'L':''}</span>
             <button onclick="stepQty('${i.id}',1)">+</button>
           </div>
         </td>
@@ -1662,6 +1682,22 @@ function stepQty(id, delta){
   const it = items.find(i=>i.id===id); if(!it) return;
   it.qty = round3(Math.max(0, it.qty + delta));
   save(K.items, items); renderStock(); renderDashboard(); updateReorderBadge();
+}
+function setQty(id, val){
+  const it = items.find(i=>i.id===id); if(!it) return;
+  const n = parseFloat(val);
+  if(!(n>=0)){ renderStock(); return; }
+  it.qty = isLiquidUnit(it.unit) ? round3(n) : Math.floor(n);
+  save(K.items, items); renderStock(); renderDashboard(); updateReorderBadge();
+  toast(it.name+': stock updated to '+fmtQty(it.qty,it.unit));
+}
+function setCartQty(id, val){
+  const l = cart.find(x=>x.itemId===id), n = Math.floor(parseFloat(val));
+  const it = items.find(i=>i.id===id);
+  if(!l || !(n>=0)){ renderCart(); return; }
+  const q = it ? Math.min(n, it.qty) : n;
+  if(q<n) toast('Only '+it.qty+' in stock');
+  changeCartQty(id, q - l.qty);
 }
 function deleteItem(id){
   const it = items.find(i=>i.id===id); if(!it) return;
@@ -2240,7 +2276,7 @@ function renderCart(){
           <button onclick="changeCartMl('${l.itemId}',250)">+</button>
         </div>` : `<div class="qty-stepper">
           <button onclick="changeCartQty('${l.itemId}',-1)">−</button>
-          <span>${l.qty}</span>
+          <input type="number" class="ml-input" min="0" step="1" inputmode="numeric" aria-label="Quantity" value="${l.qty}" onfocus="this.select()" onchange="setCartQty('${l.itemId}',this.value)">
           <button onclick="changeCartQty('${l.itemId}',1)">+</button>
         </div>`}
         <span class="mono" style="width:78px;text-align:right;font-weight:700;">${fmt(lineAmt(l))}</span>
@@ -2258,7 +2294,7 @@ function renderCart(){
   updatePrevDueBox();
 
   const paidInput = document.getElementById('billAmountPaid');
-  if(!paidInput.dataset.userEdited){ paidInput.value = (t.total + prevDueInc()).toFixed(2); }
+  if(!paidInput.dataset.userEdited){ paidInput.value = (document.getElementById('billPayment').value.startsWith('Credit') ? 0 : t.total).toFixed(2); }
   const paid = Math.max(0, parseFloat(paidInput.value)||0);
   const due = Math.max(0, t.total + prevDueInc() - paid);
   document.getElementById('dueHint').textContent = due>0 ? `Due: ${fmt(due)}` : (t.total>0 ? 'Paid in full' : '');
@@ -2268,6 +2304,14 @@ function renderCart(){
     document.getElementById('billAmountPaid').removeAttribute('data-user-edited');
     renderCart();
   });
+});
+function dmPayAll(){
+  const p=document.getElementById('billAmountPaid');
+  p.value=(computeTotals().total+prevDueInc()).toFixed(2);
+  p.dispatchEvent(new Event('input'));
+}
+document.getElementById('billPayment').addEventListener('change', ()=>{
+  document.getElementById('billAmountPaid').removeAttribute('data-user-edited'); renderCart();
 });
 document.getElementById('billAmountPaid').addEventListener('input', function(){
   this.dataset.userEdited = '1';
@@ -2368,12 +2412,10 @@ function completeSale(){
     paymentMethod: document.getElementById('billPayment').value,
     serviceNote: (document.getElementById('billServiceNote').value||'').trim()
   };
-  if(customerId){ const pd = custDue(customerId); if(pd>0){ sale.prevDue = pd; sale.prevDuePaid = 0; sale.prevDueLeft = pd; } }
   if(inc>0 && customerId){
     sale.prevDue = custDue(customerId);
     sale.prevDuePaid = applyDebtPayment(customerId, extraPaid, sale.paymentMethod);
     sale.prevDueLeft = Math.round((sale.prevDue - sale.prevDuePaid)*100)/100;
-    document.getElementById('billIncludeDue').checked = false;
   }
   cart.forEach(l=>{ const it = items.find(i=>i.id===l.itemId); it.qty = round3(it.qty - l.qty); });
   sales.push(sale);
@@ -2415,7 +2457,6 @@ function showReceipt(saleId, justCompleted){
     <div style="display:flex;justify-content:space-between;"><span>Paid</span><span>${fmt(s.amountPaid??s.total)}</span></div>
     ${(s.amountDue>0)?`<div style="display:flex;justify-content:space-between;"><span>Balance Due</span><span>${fmt(s.amountDue)}</span></div>`:''}
     ${s.prevDue>0?`<hr><div style="display:flex;justify-content:space-between;"><span>Previous Due</span><span>${fmt(s.prevDue)}</span></div><div style="display:flex;justify-content:space-between;"><span>Paid on Previous Due</span><span>${fmt(s.prevDuePaid||0)}</span></div><div style="display:flex;justify-content:space-between;font-weight:800;"><span>Total Balance Due</span><span>${fmt((s.amountDue||0)+(s.prevDueLeft||0))}</span></div><hr>`:''}
-    ${s.prevDue>0?`<div style="display:flex;justify-content:space-between;font-weight:700;"><span>Total Outstanding</span><span>${fmt(oweTotal(s))}</span></div>`:''}
     <div style="display:flex;justify-content:space-between;"><span>Payment</span><span>${esc(s.paymentMethod)}</span></div>
     ${(s.returns&&s.returns.length>0)?`<hr><div style="font-weight:700;color:var(--red);margin-bottom:4px;">Returns / Refunds</div>${s.returns.map(r=>`<div style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--red);"><span>${r.items.map(i=>i.name+' x'+(isLiquidUnit(i.unit)?Math.round(i.qty*1000)+' ml':i.qty)).join(', ')}</span><span>-${fmt(r.refundAmount)}</span></div>`).join('')}<div style="display:flex;justify-content:space-between;font-weight:700;margin-top:4px;"><span>Net Total</span><span>${fmt(saleNetTotal(s))}</span></div>`:''}
     <div class="r-foot">Thank you for trusting Dhanasiri Motors.<br>Genuine parts · Reliable service since ${esc(settings.since)}.</div>
@@ -2448,9 +2489,8 @@ function showReceipt(saleId, justCompleted){
    ========================================================= */
 function custDue(id){ return Math.round(sales.filter(s=>s.customerId===id).reduce((a,s)=>a+(s.amountDue||0),0)*100)/100; }
 function prevDueInc(){
-  const box=document.getElementById('prevDueBox'), cb=document.getElementById('billIncludeDue');
-  if(!box||!cb||box.style.display==='none'||!cb.checked) return 0;
-  return custDue(document.getElementById('billCustomer').value);
+  const id=document.getElementById('billCustomer').value;
+  return id ? custDue(id) : 0;
 }
 function updatePrevDueBox(){
   const id=document.getElementById('billCustomer').value, d=id?custDue(id):0;
@@ -2684,7 +2724,6 @@ function formatWaNumber(raw){
   return digits;
 }
 
-function oweTotal(s){ return Math.round(((s.prevDueLeft||0)+(s.amountDue||0))*100)/100; }
 function buildReceiptText(s){
   const cust = customers.find(c=>c.id===s.customerId);
   let lines = [];
@@ -2708,7 +2747,11 @@ function buildReceiptText(s){
   lines.push(`*TOTAL: ${fmt(s.total)}*`);
   lines.push(`Paid: ${fmt(s.amountPaid??s.total)}`);
   if(s.amountDue>0) lines.push(`Balance Due: ${fmt(s.amountDue)}`);
-  if(s.prevDue>0){ lines.push(`Previous Due: ${fmt(s.prevDue)}`); if(s.prevDuePaid>0) lines.push(`Paid on Previous Due: ${fmt(s.prevDuePaid)}`); lines.push(`*Total Outstanding: ${fmt(oweTotal(s))}*`); }
+  if(s.prevDue>0){
+    lines.push(`Previous Due: ${fmt(s.prevDue)}`);
+    lines.push(`Paid on Previous Due: ${fmt(s.prevDuePaid||0)}`);
+    lines.push(`*Total Balance Due: ${fmt((s.amountDue||0)+(s.prevDueLeft||0))}*`);
+  }
   lines.push(`Payment: ${s.paymentMethod}`);
   lines.push('');
   lines.push(`Thank you for trusting ${settings.shopName}!`);
@@ -2755,8 +2798,8 @@ function drawReceiptCanvas(s){
   H += extraRows.length * lineH;
   H += lineH + 14; // total row
   H += lineH * (dueRow?2:1); // paid (+ due)
-  if(s.prevDue>0) H += lineH * 3;
   H += lineH; // payment method
+  if(s.prevDue>0) H += lineH*3;
   H += 90; // footer
 
   const canvas = document.createElement('canvas');
@@ -2853,10 +2896,6 @@ function drawReceiptCanvas(s){
   ctx.textAlign = 'left';
   y += lineH;
 
-  if(s.prevDue>0){
-    [['Previous Due',s.prevDue],['Paid on Previous Due',s.prevDuePaid||0],['Total Outstanding',oweTotal(s)]].forEach(function(r){
-      ctx.fillStyle='#C0392B'; ctx.textAlign='left'; ctx.fillText(r[0],padX,y); ctx.textAlign='right'; ctx.fillText(fmt(r[1]),W-padX,y); ctx.textAlign='left'; y+=lineH; });
-  }
   if(dueRow){
     ctx.fillStyle = '#C0392B';
     ctx.fillText('Balance Due', padX, y);
@@ -2866,6 +2905,13 @@ function drawReceiptCanvas(s){
     y += lineH;
   }
 
+  if(s.prevDue>0){
+    [['Previous Due',s.prevDue],['Paid on Previous Due',s.prevDuePaid||0],['Total Balance Due',(s.amountDue||0)+(s.prevDueLeft||0)]].forEach(function(r){
+      ctx.fillStyle = '#C0392B'; ctx.fillText(r[0], padX, y);
+      ctx.textAlign = 'right'; ctx.fillText(fmt(r[1]), W-padX, y);
+      ctx.textAlign = 'left'; y += lineH;
+    });
+  }
   ctx.fillStyle = '#63676D';
   ctx.fillText('Payment', padX, y);
   ctx.fillStyle = '#22262B';
@@ -2941,7 +2987,7 @@ async function downloadReceiptPDF(saleId){
   const s = sales.find(x=>x.id===saleId); if(!s) return;
   const cust = customers.find(c=>c.id===s.customerId);
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF({ unit:'pt', format:[300, Math.max(560, 460 + s.items.length*32 + (s.returns||[]).length*20)] });
+  const doc = new jsPDF({ unit:'pt', format:[300, 500] });
   const pageW = 300;
   let y = 34;
   doc.setFont('helvetica','bold'); doc.setFontSize(15);
@@ -2990,18 +3036,17 @@ async function downloadReceiptPDF(saleId){
   doc.text('Paid', 20, y);
   doc.text(fmt(s.amountPaid??s.total), pageW-20, y, { align:'right' });
   y += 13;
-  if(s.prevDue>0){
-    doc.setTextColor(192,57,43);
-    [['Previous Due',s.prevDue],['Paid on Previous Due',s.prevDuePaid||0],['Total Outstanding',oweTotal(s)]].forEach(function(r){
-      doc.text(r[0],20,y); doc.text(fmt(r[1]),pageW-20,y,{align:'right'}); y+=13; });
-    doc.setTextColor(0,0,0);
-  }
   if(s.amountDue>0){
     doc.setTextColor(192,57,43);
     doc.text('Balance Due', 20, y);
     doc.text(fmt(s.amountDue), pageW-20, y, { align:'right' });
     doc.setTextColor(0,0,0);
     y += 13;
+  }
+  if(s.prevDue>0){
+    [['Previous Due',s.prevDue],['Paid on Previous Due',s.prevDuePaid||0],['Total Balance Due',(s.amountDue||0)+(s.prevDueLeft||0)]].forEach(function(r){
+      doc.text(r[0], 20, y); doc.text(fmt(r[1]), pageW-20, y, { align:'right' }); y += 13;
+    });
   }
   doc.text('Payment', 20, y);
   doc.text(s.paymentMethod, pageW-20, y, { align:'right' });
@@ -4206,7 +4251,6 @@ if('serviceWorker' in navigator){
   var tb=document.getElementById('themeBtn');tb.parentNode.insertBefore(pill,tb.parentNode.firstChild);
   function setS(s,msg){
     var n=pend();
-    if(!cloudDocRef){pill.textContent='⚠ Not connected';return}
     pill.textContent=s==='err'?'⚠ Sync error':s==='sync'?'⟳ Syncing…':(!navigator.onLine||n)?'⏸ '+(n||'')+' pending':'☁ Synced';
     pill.title=msg||'Tap to sync now'}
   function pull(){if(!cloudDocRef||!navigator.onLine)return Promise.resolve();
@@ -4248,10 +4292,7 @@ if('serviceWorker' in navigator){
     if(parkedSales.length>before)toast('📥 New held bill from another device');
     setS('ok')};
   rebase();setS('ok');
-  pill.onclick=function(){
-    if(!cloudDocRef){toast('Cloud not connected. Open the hosted website (not a preview or saved file) and sign in.');return}
-    if(!navigator.onLine){toast('No internet. Changes are waiting on this device.');return}
-    flush();pull().then(function(){toast(pend()?'Still waiting to upload: '+pend()+' change(s)':'Synced')})};
+  pill.onclick=function(){flush();pull().then(function(){toast('Synced')})};
   window.addEventListener('online',function(){flush();pull()});
   window.addEventListener('offline',function(){setS('ok')});
   document.addEventListener('visibilitychange',function(){if(!document.hidden){flush();pull()}});
@@ -4260,43 +4301,5 @@ if('serviceWorker' in navigator){
 })();
 </script>
 
-<style>
-#billItemList{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;align-content:start}
-#billItemList .item-pick{display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;gap:8px;padding:12px;border:1.5px solid var(--border,#dfe3ea);border-radius:12px;cursor:pointer}
-#billItemList .item-pick.in{border-color:#1f9d5b;background:rgba(31,157,91,.09)}
-#billItemList .item-pick button{min-height:40px;width:100%}
-.stp{display:flex;align-items:center;justify-content:space-between;gap:6px;font-weight:800}.stp button{flex:0 0 44px;font-size:20px}
-#billSearch{font-size:16px;min-height:44px}
-</style>
-<script>
-(function(){
-var list=document.getElementById('billItemList'), search=document.getElementById('billSearch');
-var draw=window.renderBillItemList;
-function mark(){
-  list.querySelectorAll('.item-pick').forEach(function(card){
-    var btn=card.querySelector('button[onclick^="addToCart"]'); if(!btn) return;
-    var id=btn.getAttribute('onclick').split("'")[1], line=cart.find(function(l){return l.itemId===id;});
-    card.dataset.id=id; card.classList.toggle('in',!!line);
-    if(!line||isLiquidUnit((items.find(function(i){return i.id===id;})||{}).unit)) return;
-    var s=document.createElement('div'); s.className='stp';
-    s.innerHTML='<button type="button" class="btn btn-outline" data-d="-1" aria-label="Less">−</button><span>'+line.qty+'</span><button type="button" class="btn btn-dark" data-d="1" aria-label="More">+</button>';
-    btn.replaceWith(s); btn.hidden=true;
-  });
-}
-window.renderBillItemList=function(){draw(); mark();};
-search.addEventListener('input',mark);
-var cartDraw=window.renderCart;
-window.renderCart=function(){cartDraw(); window.renderBillItemList();};
-list.addEventListener('click',function(e){
-  var card=e.target.closest('.item-pick'); if(!card) return;
-  var step=e.target.closest('[data-d]');
-  if(step){changeCartQty(card.dataset.id,+step.dataset.d); window.renderBillItemList(); return;}
-  if(e.target.closest('button')) return;
-  var btn=card.querySelector('button'); if(btn&&!btn.disabled&&!card.querySelector('.stp')) btn.click();
-});
-search.addEventListener('keydown',function(e){ if(e.key!=='Enter') return; e.preventDefault();
-  var b=list.querySelector('.item-pick button:not([disabled]):not([data-d="-1"])'); if(b){b.click(); search.select();}});
-})();
-</script>
 </body>
 </html>
